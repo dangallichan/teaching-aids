@@ -116,6 +116,21 @@
   pre#dump { margin: 0; font: 11px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre; }
   .err { color: var(--accent2); }
 
+  .modebar { display: flex; gap: 4px; align-items: center; padding: 5px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .modebar button.on { background: #1f4f86; border-color: #2c6db8; }
+  .modebar .hint { margin: 0 0 0 8px; }
+  .views.is3d .view { display: none; }
+  .view3d { position: relative; grid-column: 1 / -1; grid-row: 1 / -1; min-height: 0; overflow: hidden; }
+  .view3d[hidden] { display: none; }
+  .view3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #cv3dOverlay { cursor: grab; touch-action: none; }
+  #cv3dOverlay:active { cursor: grabbing; }
+  .busy { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(28,32,39,.94);
+          padding: 10px 14px; border-radius: 8px; border: 1px solid var(--line); max-width: 80%; text-align: center; }
+  .busy[hidden] { display: none; }
+  .crop input[type=range] { flex: 1; min-width: 0; }
+  [hidden] { display: none !important; }
+
   @media (max-width: 1180px) {
     main { grid-template-columns: 300px 1fr; grid-template-rows: 1fr auto; }
     .side.right { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); max-height: 300px; }
@@ -134,7 +149,7 @@
   <button class="primary" id="btnOpen">Open file(s)…</button>
   <button id="btnFolder">Open DICOM folder…</button>
   <button id="btnDemo">Demo phantom</button>
-  <button id="btnExport" disabled>Export processed PNG</button>
+  <button id="btnExport" disabled title="Exports the processed slice (2D mode) or the current 3D rendering (3D mode)">Export PNG</button>
   <input type="file" id="fileInput" multiple hidden accept=".dcm,.DCM,.ima,.nii,.gz,.png,.jpg,.jpeg,.bmp,.gif,.webp,application/dicom,*/*">
   <input type="file" id="folderInput" webkitdirectory multiple hidden>
   <span class="privacy" title="This page is blocked by its own Content-Security-Policy from contacting any server.">🔒 Local only — your images never leave this computer</span>
@@ -191,14 +206,46 @@
         <select id="boundary" class="grow"><option>Zero</option><option>Replicate</option><option selected>Reflect</option></select></div>
       <div id="editor"></div>
     </section>
+
+    <section id="sec3d" hidden>
+      <h2>3D rendering</h2>
+      <div class="row"><label class="l">Method</label>
+        <select id="mode3d" class="grow">
+          <option value="0">Maximum intensity projection (MIP)</option>
+          <option value="1">Minimum intensity projection (MinIP)</option>
+          <option value="2">Average intensity (X-ray-like)</option>
+          <option value="3" selected>Volume rendering</option>
+          <option value="4">Isosurface</option>
+        </select></div>
+      <div class="row"><label class="l">Volume</label>
+        <select id="src3d" class="grow"><option value="original">Original</option><option value="processed">Processed (chain on every axial slice)</option></select></div>
+      <div class="row"><label class="l">Colour map</label>
+        <select id="cmap3d" class="grow"><option value="0">Grey</option><option value="1">Hot</option><option value="2">Bone</option><option value="3">Viridis</option></select></div>
+      <div class="row" id="rowOp3d"><label class="l">Opacity</label><input type="range" id="op3d" min="-3" max="0" step="0.05" value="-1"><span class="val" id="op3dVal"></span></div>
+      <div class="row" id="rowIso3d"><label class="l">Threshold</label><input type="range" id="iso3d" min="0" max="1" step="0.001" value="0"><span class="val" id="isoVal"></span></div>
+      <div class="row" id="rowShade3d"><label><input type="checkbox" id="shade3d" checked> Shading (gradient lighting)</label></div>
+      <div class="row"><label class="l">Quality</label><input type="range" id="q3d" min="0.5" max="3" step="0.1" value="1"><span class="val" id="q3dVal"></span></div>
+      <div class="row crop"><label class="l">Crop x</label><input type="range" id="cx0" min="0" max="1000" value="0"><input type="range" id="cx1" min="0" max="1000" value="1000"></div>
+      <div class="row crop"><label class="l">Crop y</label><input type="range" id="cy0" min="0" max="1000" value="0"><input type="range" id="cy1" min="0" max="1000" value="1000"></div>
+      <div class="row crop"><label class="l">Crop z</label><input type="range" id="cz0" min="0" max="1000" value="0"><input type="range" id="cz1" min="0" max="1000" value="1000"></div>
+      <div class="row"><button id="cropReset" class="grow">Reset crop</button></div>
+      <div class="row"><label><input type="checkbox" id="box3d" checked> Box</label><label><input type="checkbox" id="plane3d" checked> Current slice</label><label><input type="checkbox" id="spin3d"> Auto-rotate</label></div>
+      <div class="row"><button data-view3d="front" class="grow">Front</button><button data-view3d="side" class="grow">Side</button><button data-view3d="top" class="grow">Top</button><button data-view3d="oblique" class="grow">Oblique</button></div>
+      <p class="hint">Intensities are mapped through the <b>Display window/level</b> above (or drag the lines on the histogram): for volume rendering the window sets the opacity ramp. Drag to rotate, right/Shift-drag to pan, wheel/pinch to zoom, double-click to reset.</p>
+    </section>
   </div>
 
   <!-- ======================= CENTRE: views + histogram ======================= -->
   <div class="center">
+    <div class="modebar">
+      <button id="btn2d" class="on">2D slices</button><button id="btn3d" disabled title="Load a 3D volume to enable">3D render</button>
+      <span class="hint" id="modeHint">3D rendering needs a multi-slice volume (DICOM series, NIfTI, or the demo phantom).</span>
+    </div>
     <div class="views" id="views">
       <div class="view"><canvas id="cvO"></canvas><span class="tag">Original</span>
 </div>
       <div class="view"><canvas id="cvP"></canvas><span class="tag">Processed</span></div>
+      <div class="view3d" id="view3d" hidden><canvas id="cv3d"></canvas><canvas id="cv3dOverlay"></canvas><div class="busy" id="busy3d" hidden></div></div>
       <div class="drop" id="dropMsg"><div class="dropbox">
           <div class="lock">🔒 Your data stay on this computer</div>
           <p>Files you open are read and processed <b>entirely inside your browser</b>. Nothing is uploaded or sent anywhere —
@@ -830,10 +877,422 @@ function getSlice(vol, axis, k, t) {
 }
 const nSlices = (vol, axis) => ({ axial: vol.nz, coronal: vol.ny, sagittal: vol.nx })[axis];
 
+/* =====================================================================
+ *  3D Shepp–Logan phantom (×1000 with Gaussian noise)
+ * ===================================================================== */
+function makePhantom3D(N = 160, noise = 20, seed = 1) {
+  // [A, a, b, c, x0, y0, z0, phi(deg, about z)] — modified 3D Shepp–Logan
+  const E = [[1, .69, .92, .81, 0, 0, 0, 0], [-.8, .6624, .874, .78, 0, -.0184, 0, 0],
+             [-.2, .11, .31, .22, .22, 0, 0, -18], [-.2, .16, .41, .28, -.22, 0, 0, 18],
+             [.1, .21, .25, .41, 0, .35, -.15, 0], [.1, .046, .046, .05, 0, .1, .25, 0],
+             [.1, .046, .046, .05, 0, -.1, .25, 0], [.1, .046, .023, .05, -.08, -.605, 0, 0],
+             [.1, .023, .023, .02, 0, -.606, 0, 0], [.1, .023, .046, .02, .06, -.605, 0, 0]];
+  let s = seed >>> 0;
+  const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) + 0.5) / 4294967296;
+  const data = new Float32Array(N * N * N);
+  const cs = E.map(e => [Math.cos(e[7] * Math.PI / 180), Math.sin(e[7] * Math.PI / 180)]);
+  for (let k = 0; k < N; k++) {
+    const z = 2 * (k + 0.5) / N - 1;
+    for (let r = 0; r < N; r++) {
+      const y = 1 - 2 * (r + 0.5) / N;
+      for (let c = 0; c < N; c++) {
+        const x = 2 * (c + 0.5) / N - 1;
+        let v = 0;
+        for (let i = 0; i < E.length; i++) {
+          const [A, a, b, cc, x0, y0, z0] = E[i], [co, si] = cs[i];
+          const dx = x - x0, dy = y - y0, dz = z - z0;
+          const u = dx * co + dy * si, w = -dx * si + dy * co;
+          if ((u * u) / (a * a) + (w * w) / (b * b) + (dz * dz) / (cc * cc) <= 1) v += A;
+        }
+        const g = Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd());
+        data[(k * N + r) * N + c] = v * 1000 + noise * g;
+      }
+    }
+  }
+  return { data, nt: 1, nz: N, ny: N, nx: N, spacing: [1, 1, 1], kind: "Phantom", name: "3D Shepp–Logan phantom", headers: [], defaultWindow: null };
+}
+
+/* =====================================================================
+ *  3D rendering — WebGL2 ray marching through a 3D texture
+ *  World axes: X = columns (x), Y = slices (z, "up"), Z = −rows (y)
+ * ===================================================================== */
+const R3 = (() => {
+  const VS = `#version 300 es
+  in vec2 aPos; out vec2 vNdc;
+  void main() { vNdc = aPos; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+  const FS = `#version 300 es
+  precision highp float; precision highp sampler3D;
+  uniform sampler3D uVol;
+  uniform mat3 uRot; uniform vec3 uTarget; uniform float uDist, uAspect, uTanF;
+  uniform vec3 uB, uCropMin, uCropMax, uDims;
+  uniform int uMode, uCmap; uniform bool uShade;
+  uniform float uLo, uHi, uGamma, uOpacity, uIso, uStep, uRefStep;
+  in vec2 vNdc; out vec4 outColor;
+
+  vec3 w2t(vec3 p) { return vec3(p.x / (2.0 * uB.x) + 0.5, -p.z / (2.0 * uB.z) + 0.5, p.y / (2.0 * uB.y) + 0.5); }
+  float samp(vec3 p) { return texture(uVol, w2t(p)).r; }
+  float win(float v) { return pow(clamp((v - uLo) / max(uHi - uLo, 1e-6), 0.0, 1.0), uGamma); }
+  vec3 cmap(float t) {
+    if (uCmap == 1) return clamp(vec3(3.0 * t, 3.0 * t - 1.0, 3.0 * t - 2.0), 0.0, 1.0);                 // hot
+    if (uCmap == 2) return (7.0 * vec3(t) + clamp(vec3(3.0 * t - 2.0, 3.0 * t - 1.0, 3.0 * t), 0.0, 1.0)) / 8.0; // bone
+    if (uCmap == 3) {                                                                                     // viridis (polynomial fit)
+      const vec3 c0 = vec3(0.2777, 0.0054, 0.3341), c1 = vec3(0.1051, 1.4046, 1.3846), c2 = vec3(-0.3309, 0.2148, 0.0951),
+                 c3 = vec3(-4.6342, -5.7991, -19.3324), c4 = vec3(6.2283, 14.1799, 56.6906),
+                 c5 = vec3(4.7764, -13.7451, -65.3530), c6 = vec3(-5.4355, 4.6459, 26.3124);
+      return clamp(c0 + t * (c1 + t * (c2 + t * (c3 + t * (c4 + t * (c5 + t * c6))))), 0.0, 1.0);
+    }
+    return vec3(t);
+  }
+  vec3 grad(vec3 p) {                       // intensity gradient in world coordinates
+    vec3 t = w2t(p), d = 1.0 / uDims;
+    float gu = texture(uVol, t + vec3(d.x, 0, 0)).r - texture(uVol, t - vec3(d.x, 0, 0)).r;
+    float gv = texture(uVol, t + vec3(0, d.y, 0)).r - texture(uVol, t - vec3(0, d.y, 0)).r;
+    float gw = texture(uVol, t + vec3(0, 0, d.z)).r - texture(uVol, t - vec3(0, 0, d.z)).r;
+    return vec3(gu / (d.x * 2.0 * uB.x), gw / (d.z * 2.0 * uB.y), -gv / (d.y * 2.0 * uB.z));
+  }
+  vec3 shade(vec3 col, vec3 g, vec3 eye) {  // headlight: Lambert + Blinn specular, two-sided
+    float L = length(g);
+    if (L < 1e-5) return col * 0.55;
+    vec3 N = -g / L; if (dot(N, eye) < 0.0) N = -N;
+    float diff = max(dot(N, eye), 0.0), spec = pow(diff, 40.0);
+    return col * (0.22 + 0.78 * diff) + 0.22 * spec;
+  }
+  vec2 hitBox(vec3 o, vec3 d, vec3 a, vec3 b) {
+    vec3 inv = 1.0 / d, t0 = (a - o) * inv, t1 = (b - o) * inv, mn = min(t0, t1), mx = max(t0, t1);
+    return vec2(max(max(mn.x, mn.y), mn.z), min(min(mx.x, mx.y), mx.z));
+  }
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+  void main() {
+    vec3 rd = normalize(uRot * vec3(vNdc.x * uAspect * uTanF, vNdc.y * uTanF, -1.0));
+    vec3 ro = uTarget + uRot * vec3(0.0, 0.0, uDist), eye = -rd;
+    vec3 a = vec3((uCropMin.x - 0.5) * 2.0 * uB.x, (uCropMin.z - 0.5) * 2.0 * uB.y, -(uCropMax.y - 0.5) * 2.0 * uB.z);
+    vec3 b = vec3((uCropMax.x - 0.5) * 2.0 * uB.x, (uCropMax.z - 0.5) * 2.0 * uB.y, -(uCropMin.y - 0.5) * 2.0 * uB.z);
+    vec2 tt = hitBox(ro, rd, a, b);
+    outColor = vec4(0.0, 0.0, 0.0, 1.0);
+    if (tt.x > tt.y || tt.y < 0.0) return;
+    float t0 = max(tt.x, 0.0), t1 = tt.y, t = t0 + uStep * hash(gl_FragCoord.xy);
+
+    if (uMode <= 2) {                       // MIP / MinIP / average
+      float m = uMode == 1 ? 1e9 : -1e9, sum = 0.0, n = 0.0;
+      for (int i = 0; i < 8192; i++) {
+        if (t > t1) break;
+        float v = samp(ro + rd * t);
+        m = uMode == 1 ? min(m, v) : max(m, v); sum += v; n += 1.0; t += uStep;
+      }
+      if (n < 1.0) return;
+      outColor = vec4(cmap(win(uMode == 2 ? sum / n : m)), 1.0);
+    } else if (uMode == 3) {                // direct volume rendering, front-to-back compositing
+      vec4 acc = vec4(0.0);
+      for (int i = 0; i < 8192; i++) {
+        if (t > t1 || acc.a > 0.98) break;
+        vec3 p = ro + rd * t;
+        float w = win(samp(p)), al = clamp(w * uOpacity, 0.0, 1.0);
+        if (al > 0.001) {
+          al = 1.0 - pow(1.0 - al, uStep / uRefStep);      // opacity correction for step size
+          vec3 c = cmap(w);
+          if (uShade) c = shade(c, grad(p), eye);
+          acc.rgb += (1.0 - acc.a) * al * c; acc.a += (1.0 - acc.a) * al;
+        }
+        t += uStep;
+      }
+      outColor = vec4(acc.rgb, 1.0);
+    } else {                                // isosurface: first crossing, refined by bisection
+      float tp = t0;
+      for (int i = 0; i < 8192; i++) {
+        if (t > t1) break;
+        float v = samp(ro + rd * t);
+        if (v >= uIso) {
+          if (t <= t0 + uStep) {            // already inside at the crop face: show the cut surface
+            outColor = vec4(cmap(win(v)) * 0.9, 1.0); return;
+          }
+          float lo = tp, hi = t;
+          for (int k = 0; k < 6; k++) { float mid = 0.5 * (lo + hi); if (samp(ro + rd * mid) >= uIso) hi = mid; else lo = mid; }
+          vec3 p = ro + rd * hi, c = uCmap == 0 ? vec3(0.93, 0.88, 0.80) : cmap(0.75);
+          outColor = vec4(uShade ? shade(c, grad(p), eye) : c, 1.0); return;
+        }
+        tp = t; t += uStep;
+      }
+    }
+  }`;
+
+  let gl = null, prog = null, tex = null, U = {}, active = false, raf = 0, idleTimer = 0, interacting = false;
+  let texKey = "", texInfo = null;          // {dims:[nx,ny,nz], spacing:[dz,dy,dx], vmin, vmax}
+  let procVol = null, procKey = "", procJob = 0;
+  const cam = { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], dist: 3.4, target: [0, 0, 0], tanF: Math.tan(15 * Math.PI / 180) };
+  const cv = () => $("cv3d"), ov = () => $("cv3dOverlay");
+
+  // ---- small 3x3 matrix helpers (column-major, as GLSL expects)
+  const mul = (A, B) => { const C = new Array(9); for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) C[c * 3 + r] = A[r] * B[c * 3] + A[3 + r] * B[c * 3 + 1] + A[6 + r] * B[c * 3 + 2]; return C; };
+  const axisAngle = (ax, an) => {
+    const [x, y, z] = ax, c = Math.cos(an), s = Math.sin(an), t = 1 - c;
+    return [t * x * x + c, t * x * y + s * z, t * x * z - s * y, t * x * y - s * z, t * y * y + c, t * y * z + s * x, t * x * z + s * y, t * y * z - s * x, t * z * z + c];
+  };
+  const apply = (M, v) => [M[0] * v[0] + M[3] * v[1] + M[6] * v[2], M[1] * v[0] + M[4] * v[1] + M[7] * v[2], M[2] * v[0] + M[5] * v[1] + M[8] * v[2]];
+  const applyT = (M, v) => [M[0] * v[0] + M[1] * v[1] + M[2] * v[2], M[3] * v[0] + M[4] * v[1] + M[5] * v[2], M[6] * v[0] + M[7] * v[1] + M[8] * v[2]];
+  function orthonormalise(M) {
+    let x = [M[0], M[1], M[2]], y = [M[3], M[4], M[5]];
+    const n = v => { const l = Math.hypot(...v); return v.map(a => a / l); };
+    x = n(x); const d = x[0] * y[0] + x[1] * y[1] + x[2] * y[2]; y = n(y.map((a, i) => a - d * x[i]));
+    const z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+    return [...x, ...y, ...z];
+  }
+  const VIEWS = {
+    front: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    side: axisAngle([0, 1, 0], Math.PI / 2),
+    top: axisAngle([1, 0, 0], -Math.PI / 2),
+    oblique: mul(axisAngle([0, 1, 0], -0.6), axisAngle([1, 0, 0], -0.35)),
+  };
+
+  function init() {
+    if (gl) return true;
+    gl = cv().getContext("webgl2", { preserveDrawingBuffer: true, antialias: false });
+    if (!gl) { $("busy3d").textContent = "WebGL2 is not available in this browser, so 3D rendering is disabled."; $("busy3d").hidden = false; return false; }
+    gl.getExtension("OES_texture_float_linear");
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+    gl.bindAttribLocation(prog, 0, "aPos"); gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    for (const n of ["uVol", "uRot", "uTarget", "uDist", "uAspect", "uTanF", "uB", "uCropMin", "uCropMax", "uDims", "uMode", "uCmap",
+                     "uShade", "uLo", "uHi", "uGamma", "uOpacity", "uIso", "uStep", "uRefStep"]) U[n] = gl.getUniformLocation(prog, n);
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    tex = gl.createTexture();
+    return true;
+  }
+
+  // ---- volume source: original frame, or processing chain applied to every axial slice
+  const chainKey = () => JSON.stringify([S.steps.filter(s => s.enabled), $("boundary").value, +$("frame").value, S.volId]);
+  function sourceVolume() {
+    const t = +$("frame").value, v = S.vol, n = v.nx * v.ny * v.nz;
+    if ($("src3d").value !== "processed" || !S.steps.some(s => s.enabled)) return { data: v.data.subarray(t * n, (t + 1) * n), key: "orig|" + S.volId + "|" + t };
+    const key = chainKey();
+    if (procKey === key && procVol) return { data: procVol, key: "proc|" + key };
+    if (procJob !== key) startProcessing(key);
+    return null;                             // not ready yet
+  }
+  function startProcessing(key) {
+    procJob = key;
+    const v = S.vol, t = +$("frame").value, n = v.nx * v.ny, out = new Float32Array(n * v.nz), b = $("boundary").value, steps = S.steps.slice();
+    let k = 0;
+    const busy = $("busy3d"); busy.hidden = false;
+    const work = () => {
+      if (procJob !== key) return;            // superseded
+      const t0 = performance.now();
+      while (k < v.nz && performance.now() - t0 < 30) {
+        const img = { d: Float64Array.from(v.data.subarray((t * v.nz + k) * n, (t * v.nz + k + 1) * n)), w: v.nx, h: v.ny };
+        out.set(applyChain(img, steps, b).d, k * n); k++;
+      }
+      busy.textContent = `Applying processing chain to slice ${k} / ${v.nz}…`;
+      if (k < v.nz) setTimeout(work, 0);
+      else { procVol = out; procKey = key; procJob = 0; busy.hidden = true; request(); }
+    };
+    work();
+  }
+
+  function upload(src) {
+    const v = S.vol;
+    let nx = v.nx, ny = v.ny, nz = v.nz, data = src.data, [dz, dy, dx] = v.spacing;
+    // downsample very large volumes (2×2×2 averaging) to keep GPU memory reasonable
+    const maxTex = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE);
+    while (nx * ny * nz > 48e6 || Math.max(nx, ny, nz) > maxTex) {
+      const mx = nx >> 1, my = ny >> 1, mz = Math.max(1, nz >> 1), fz = nz > 1 ? 2 : 1, d2 = new Float32Array(mx * my * mz);
+      for (let z = 0; z < mz; z++) for (let y = 0; y < my; y++) for (let x = 0; x < mx; x++) {
+        let s = 0;
+        for (let c = 0; c < fz; c++) for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) s += data[((fz * z + c) * ny + 2 * y + b) * nx + 2 * x + a];
+        d2[(z * my + y) * mx + x] = s / (4 * fz);
+      }
+      data = d2; nx = mx; ny = my; nz = mz; dx *= 2; dy *= 2; dz *= fz;
+    }
+    let vmin = Infinity, vmax = -Infinity;
+    for (const a of data) { if (a < vmin) vmin = a; if (a > vmax) vmax = a; }
+    if (vmax <= vmin) vmax = vmin + 1;
+    const norm = new Float32Array(data.length), sc = 1 / (vmax - vmin);
+    for (let i = 0; i < data.length; i++) norm[i] = (data[i] - vmin) * sc;
+    gl.bindTexture(gl.TEXTURE_3D, tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R16F, nx, ny, nz, 0, gl.RED, gl.FLOAT, norm);
+    for (const [p, val] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                            [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_3D, p, val);
+    texInfo = { dims: [nx, ny, nz], spacing: [dz, dy, dx], vmin, vmax, downsampled: nx !== v.nx };
+    texKey = src.key;
+    updateIsoRange();
+  }
+
+  function boxHalf() {
+    const v = S.vol, [dz, dy, dx] = v.spacing;
+    const sx = v.nx * dx, sy = v.nz * dz, sz = v.ny * dy, m = Math.max(sx, sy, sz);
+    return [sx / (2 * m), sy / (2 * m), sz / (2 * m), m];
+  }
+  function crop() {
+    const g = id => +$(id).value / 1000;
+    const lo = [g("cx0"), g("cy0"), g("cz0")], hi = [g("cx1"), g("cy1"), g("cz1")];
+    return [lo.map((a, i) => Math.min(a, hi[i] - 0.001)), hi.map((a, i) => Math.max(a, lo[i] + 0.001))];
+  }
+
+  function render() {
+    raf = 0;
+    if (!active || !S.vol || !init()) return;
+    const src = sourceVolume();
+    if (!src) return;                        // processed volume still being computed
+    if (src.key !== texKey) { $("busy3d").hidden = true; upload(src); }
+    const c = cv(), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const scale = interacting ? 0.5 : 1;
+    const W = Math.max(1, Math.round(r.width * dpr * scale)), H = Math.max(1, Math.round(r.height * dpr * scale));
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    gl.viewport(0, 0, W, H);
+    gl.useProgram(prog);
+    const [bx, by, bz, m] = boxHalf(), [dz, dy, dx] = texInfo.spacing, [nx, ny, nz] = texInfo.dims;
+    const refStep = Math.min(dx, dy, nz > 1 ? dz : Infinity) / m;
+    const quality = +$("q3d").value * (interacting ? 0.5 : 1);
+    const span = texInfo.vmax - texInfo.vmin, toN = x => (x - texInfo.vmin) / span;
+    const [c0, c1] = crop();
+    gl.uniform1i(U.uVol, 0);
+    gl.uniformMatrix3fv(U.uRot, false, cam.R);
+    gl.uniform3fv(U.uTarget, cam.target);
+    gl.uniform1f(U.uDist, cam.dist); gl.uniform1f(U.uAspect, r.width / r.height); gl.uniform1f(U.uTanF, cam.tanF);
+    gl.uniform3f(U.uB, bx, by, bz);
+    gl.uniform3fv(U.uCropMin, c0); gl.uniform3fv(U.uCropMax, c1);
+    gl.uniform3f(U.uDims, nx, ny, nz);
+    gl.uniform1i(U.uMode, +$("mode3d").value); gl.uniform1i(U.uCmap, +$("cmap3d").value);
+    gl.uniform1i(U.uShade, $("shade3d").checked ? 1 : 0);
+    gl.uniform1f(U.uLo, toN(S.wc - S.ww / 2)); gl.uniform1f(U.uHi, toN(S.wc + S.ww / 2));
+    gl.uniform1f(U.uGamma, S.gamma);
+    gl.uniform1f(U.uOpacity, Math.pow(10, +$("op3d").value));
+    gl.uniform1f(U.uIso, toN(+$("iso3d").value));
+    gl.uniform1f(U.uStep, refStep / quality); gl.uniform1f(U.uRefStep, refStep);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, tex);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    drawOverlay();
+    if ($("spin3d").checked) { cam.R = orthonormalise(mul(axisAngle([0, 1, 0], 0.01), cam.R)); request(); }
+  }
+  function request() { if (active && !raf) raf = requestAnimationFrame(render); }
+
+  // ---- overlay: crop box, current slice plane and axis triad
+  function project(P, w, h) {
+    const camPos = cam.target.map((t, i) => t + apply(cam.R, [0, 0, cam.dist])[i]);
+    const c = applyT(cam.R, P.map((p, i) => p - camPos[i]));
+    if (c[2] > -1e-3) return null;
+    return [(c[0] / (-c[2] * cam.tanF * (w / h)) + 1) / 2 * w, (1 - c[1] / (-c[2] * cam.tanF)) / 2 * h];
+  }
+  function drawOverlay() {
+    const o = ov(), r = o.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, w = r.width, h = r.height;
+    o.width = Math.round(w * dpr); o.height = Math.round(h * dpr);
+    const ctx = o.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    if (!S.vol) return;
+    const [bx, by, bz] = boxHalf(), [c0, c1] = crop();
+    const T = (u, v, wq) => [(u - 0.5) * 2 * bx, (wq - 0.5) * 2 * by, -(v - 0.5) * 2 * bz];   // tex -> world
+    const line = (pts, col, dash) => {
+      const p = pts.map(q => project(q, w, h)); if (p.some(q => !q)) return;
+      ctx.strokeStyle = col; ctx.setLineDash(dash || []); ctx.beginPath();
+      p.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+    };
+    ctx.lineWidth = 1;
+    if ($("box3d").checked) {
+      const cn = []; for (const a of [c0[0], c1[0]]) for (const b of [c0[1], c1[1]]) for (const c of [c0[2], c1[2]]) cn.push(T(a, b, c));
+      for (const [i, j] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) line([cn[i], cn[j]], "rgba(140,150,165,.55)");
+    }
+    if ($("plane3d").checked) {             // current 2D slice
+      const axis = $("axis").value, k = +$("slice").value;
+      let q;
+      if (axis === "axial") { const z = (k + 0.5) / S.vol.nz; q = [T(0, 0, z), T(1, 0, z), T(1, 1, z), T(0, 1, z)]; }
+      else if (axis === "coronal") { const y = (k + 0.5) / S.vol.ny; q = [T(0, y, 0), T(1, y, 0), T(1, y, 1), T(0, y, 1)]; }
+      else { const x = (k + 0.5) / S.vol.nx; q = [T(x, 0, 0), T(x, 1, 0), T(x, 1, 1), T(x, 0, 1)]; }
+      line(q, "#ffd54a", [6, 4]);
+    }
+    // axis triad (data index directions)
+    const ox = 46, oy = h - 46, L = 30;
+    for (const [vec, lab, col] of [[[1, 0, 0], "x (cols)", "#ff6b5b"], [[0, 0, -1], "y (rows)", "#5bd67a"], [[0, 1, 0], "z (slices)", "#4fa3ff"]]) {
+      const d = applyT(cam.R, vec);
+      ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + d[0] * L, oy - d[1] * L); ctx.stroke();
+      ctx.font = "11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(lab, ox + d[0] * (L + 16), oy - d[1] * (L + 12));
+    }
+    ctx.fillStyle = "rgba(227,230,235,.75)"; ctx.font = "11px system-ui"; ctx.textAlign = "right"; ctx.textBaseline = "top";
+    const names = ["Maximum intensity projection", "Minimum intensity projection", "Average intensity projection", "Volume rendering", "Isosurface"];
+    let txt = names[+$("mode3d").value] + ($("src3d").value === "processed" && S.steps.some(s => s.enabled) ? " — processed volume" : " — original volume");
+    if (texInfo?.downsampled) txt += ` (downsampled to ${texInfo.dims.join("×")})`;
+    ctx.fillText(txt, w - 10, 8);
+  }
+
+  function updateIsoRange() {
+    if (!texInfo) return;
+    const iso = $("iso3d"), step = (texInfo.vmax - texInfo.vmin) / 1000;
+    iso.min = texInfo.vmin; iso.max = texInfo.vmax; iso.step = step;
+    const v = +iso.value;
+    if (!(v >= texInfo.vmin && v <= texInfo.vmax) || iso.dataset.fresh) { iso.value = S.wc; delete iso.dataset.fresh; }
+    $("isoVal").textContent = fmt(+iso.value);
+  }
+
+  // ---- interaction
+  const ptrs = new Map(); let drag = null, pinch = null;
+  function bump() { interacting = true; clearTimeout(idleTimer); idleTimer = setTimeout(() => { interacting = false; request(); }, 180); request(); }
+  function wire() {
+    const c = ov();
+    c.addEventListener("contextmenu", e => e.preventDefault());
+    c.addEventListener("pointerdown", e => {
+      c.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), dist: cam.dist }; drag = null; }
+      else drag = { mode: (e.button === 2 || e.shiftKey) ? "pan" : "rot", x: e.clientX, y: e.clientY };
+    });
+    c.addEventListener("pointermove", e => {
+      if (!ptrs.has(e.pointerId)) return;
+      ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()]; cam.dist = Math.min(20, Math.max(0.3, pinch.dist * pinch.d / Math.hypot(a[0] - b[0], a[1] - b[1]))); bump(); return; }
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+      if (drag.mode === "rot") {
+        const ang = Math.hypot(dx, dy) * 0.008;
+        if (ang > 0) cam.R = orthonormalise(mul(cam.R, axisAngle([dy / Math.hypot(dx, dy), dx / Math.hypot(dx, dy), 0], -ang)));
+      } else {
+        const s = cam.dist * cam.tanF * 2 / c.getBoundingClientRect().height;
+        const d = apply(cam.R, [-dx * s, dy * s, 0]); cam.target = cam.target.map((t, i) => t + d[i]);
+      }
+      bump();
+    });
+    const up = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (!ptrs.size) drag = null; };
+    c.addEventListener("pointerup", up); c.addEventListener("pointercancel", up);
+    c.addEventListener("wheel", e => { e.preventDefault(); cam.dist = Math.min(20, Math.max(0.3, cam.dist * Math.exp(e.deltaY * 0.0012))); bump(); }, { passive: false });
+    c.addEventListener("dblclick", () => setView("oblique"));
+    for (const id of ["mode3d", "cmap3d", "shade3d", "q3d", "op3d", "box3d", "plane3d", "spin3d", "cx0", "cx1", "cy0", "cy1", "cz0", "cz1"])
+      $(id).addEventListener("input", () => { syncControls(); request(); });
+    $("iso3d").addEventListener("input", () => { $("isoVal").textContent = fmt(+$("iso3d").value); bump(); });
+    $("src3d").addEventListener("change", () => request());
+    $("cropReset").onclick = () => { resetCrop(); request(); };
+    document.querySelectorAll("[data-view3d]").forEach(b => b.onclick = () => setView(b.dataset.view3d));
+    syncControls();
+  }
+  function syncControls() {
+    const m = +$("mode3d").value;
+    $("rowOp3d").hidden = m !== 3; $("rowIso3d").hidden = m !== 4; $("rowShade3d").hidden = m < 3;
+    $("op3dVal").textContent = (+Math.pow(10, +$("op3d").value).toPrecision(2)).toString();
+    $("q3dVal").textContent = (+$("q3d").value).toFixed(1);
+  }
+  function resetCrop() { for (const id of ["cx0", "cy0", "cz0"]) $(id).value = 0; for (const id of ["cx1", "cy1", "cz1"]) $(id).value = 1000; }
+  function setView(name) { cam.R = VIEWS[name].slice(); cam.target = [0, 0, 0]; cam.dist = 3.4; request(); }
+
+  function setActive(on) {
+    active = on;
+    if (on) { if (init()) request(); }
+  }
+  function newVolume() {
+    texKey = ""; texInfo = null; procVol = null; procKey = ""; procJob = 0;
+    $("busy3d").hidden = true; $("iso3d").dataset.fresh = "1";
+    resetCrop(); setView("oblique");
+  }
+  return { wire, request, setActive, newVolume, overlay: () => { if (active) drawOverlay(); }, get active() { return active; }, cam };
+})();
+
 // Exposed for testing / console experiments
 window.MIP = { parseDicom, volumeFromDicom, parseNifti, makePhantom, gaussianKernel1d, convolve1d, convolve2d,
                gaussian, meanFilter, unsharp, sobelMag, contrastStretch, histEqualise, percentile, applyChain,
-               getSlice, KERNEL_PRESETS, LAPLACIAN };
+               getSlice, KERNEL_PRESETS, LAPLACIAN, makePhantom3D, R3 };
 
 /* =====================================================================
  *  Application state & UI
@@ -874,7 +1333,11 @@ async function loadFiles(files) {
 }
 
 function setVolume(vol) {
-  S.vol = vol;
+  S.vol = vol; S.volId = (S.volId || 0) + 1;
+  R3.newVolume();
+  $("btn3d").disabled = vol.nz < 2;
+  $("modeHint").hidden = vol.nz >= 2;
+  if (vol.nz < 2 && R3.active) setMode("2d");
   $("dropMsg").hidden = true;
   $("btnExport").disabled = false;
   $("axis").disabled = vol.nz <= 1; $("axis").value = "axial";
@@ -898,6 +1361,7 @@ function extractSlice() {
   $("sliceVal").textContent = `${k + 1}/${nSlices(S.vol, axis)}`;
   $("frameVal").textContent = `${t + 1}/${S.vol.nt}`;
   updateMetadata();
+  R3.overlay();
 }
 
 // ---------- processing
@@ -931,6 +1395,13 @@ function toBitmap(img, canvas, c, w, g) {
   }
   ctx.putImageData(id, 0, 0);
 }
+function setMode(m) {
+  const is3 = m === "3d";
+  $("btn2d").classList.toggle("on", !is3); $("btn3d").classList.toggle("on", is3);
+  $("views").classList.toggle("is3d", is3); $("view3d").hidden = !is3; $("sec3d").hidden = !is3;
+  R3.setActive(is3);
+  if (!is3) { if (S.needFit) fitView(); else draw(); }
+}
 function procWindow() {
   if (!$("autoProc").checked) return [S.wc, S.ww];
   const lo = percentile(S.proc.d, 1), hi = percentile(S.proc.d, 99);
@@ -941,6 +1412,7 @@ function renderBitmaps() {
   toBitmap(S.orig, S.bitmapO, S.wc, S.ww, S.gamma);
   S.procWin = procWindow();
   toBitmap(S.proc, S.bitmapP, S.procWin[0], S.procWin[1], S.gamma);
+  R3.request();
 }
 
 const cvO = $("cvO"), cvP = $("cvP");
@@ -954,6 +1426,8 @@ const aspect = () => S.orig ? S.orig.rx / S.orig.ry : 1;   // display width of o
 function fitView() {
   if (!S.orig) return;
   const r = cvO.getBoundingClientRect(), W = S.orig.w * aspect(), H = S.orig.h;
+  if (r.width < 2 || r.height < 2) { S.needFit = true; return; }   // 2D panels hidden (3D mode): fit when shown
+  S.needFit = false;
   S.view.scale = 0.96 * Math.min(r.width / W, r.height / H) || 1;
   S.view.cx = W / 2; S.view.cy = H / 2;
   draw();
@@ -1041,7 +1515,7 @@ for (const cv of [cvO, cvP]) {
   cv.addEventListener("dblclick", fitView);
   cv.addEventListener("wheel", e => { e.preventDefault(); if (S.orig) zoomAt(cv, e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 }
-new ResizeObserver(() => { draw(); drawHistogram(); }).observe($("views"));
+new ResizeObserver(() => { draw(); drawHistogram(); R3.request(); }).observe($("views"));
 
 // ---------- histogram
 const hcv = $("hist");
@@ -1332,11 +1806,16 @@ $("btnOpen").onclick = () => $("fileInput").click();
 $("btnFolder").onclick = () => $("folderInput").click();
 $("fileInput").onchange = e => { loadFiles([...e.target.files]); e.target.value = ""; };
 $("folderInput").onchange = e => { loadFiles([...e.target.files].filter(f => !/\.(txt|xml|json|jpg|png|pdf|html?)$/i.test(f.name))); e.target.value = ""; };
-$("btnDemo").onclick = () => setVolume(makePhantom());
+$("btnDemo").onclick = () => { setInfo("Generating 3D phantom…"); setTimeout(() => setVolume(makePhantom3D()), 10); };
+$("btn2d").onclick = () => setMode("2d");
+$("btn3d").onclick = () => setMode("3d");
+R3.wire();
 $("btnExport").onclick = () => {
   if (!S.proc) return;
   const a = document.createElement("a");
-  a.download = "processed.png"; a.href = S.bitmapP.toDataURL("image/png"); a.click();
+  if (R3.active) { a.download = "render3d.png"; a.href = $("cv3d").toDataURL("image/png"); }
+  else { a.download = "processed.png"; a.href = S.bitmapP.toDataURL("image/png"); }
+  a.click();
 };
 async function entryFiles(entry) {
   if (entry.isFile) return [await new Promise((res, rej) => entry.file(res, rej))];
