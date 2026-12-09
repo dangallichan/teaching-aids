@@ -46,6 +46,8 @@ https://github.com/user-attachments/assets/6a5e71e9-370d-4910-a209-5ddfa6a0cf8e
 
 [https://dangallichan.github.io/teaching-aids/medicalImageProcessor.html](https://dangallichan.github.io/teaching-aids/medicalImageProcessor.html) — load DICOM / NIfTI / PNG and explore filtering, custom kernels, windowing, histogram equalisation and 3D rendering (MIP/MinIP, volume rendering, isosurfaces) (all processed locally in the browser). *Not verified by me — teaching/demonstration use only, not for clinical or diagnostic use.*
 
+[https://dangallichan.github.io/teaching-aids/frameViewer.html](https://dangallichan.github.io/teaching-aids/frameViewer.html) — step frame-by-frame through animated GIFs and videos (MP4/MOV/WebM) with a slider, play/pause, speed control and save-frame-as-PNG. Works fully offline; files are processed locally in the browser.
+
 
 
 ---
